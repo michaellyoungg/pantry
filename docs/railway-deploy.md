@@ -294,8 +294,25 @@ service called `web`, which was deleted on 2026-12-12.
 See [BL-0076](backlog/BL-0076-web-on-railway-websites.md) for the trial and
 decisions behind this.
 
-`VITE_CONVEX_URL` is a service variable that the Railpack build inlines. Set it
-before the first build; changing it later is a rebuild, not a variable edit.
+`VITE_CONVEX_URL` is a service variable that the Railpack build inlines. It is a
+**reference**, not a pasted URL:
+
+```
+VITE_CONVEX_URL=https://${{convex-backend.RAILWAY_PUBLIC_DOMAIN}}
+```
+
+The reference resolves before the build, so the bundle gets the plain URL (this
+was verified: same bundle hash as the literal). It also draws the
+`web-static` → `convex-backend` line on Railway's canvas, and it follows the
+backend if its domain ever changes. A changed domain still needs a **rebuild**:
+the old URL stays inlined in the deployed bundle until then.
+
+**Ignore Railway's egress warning on this variable.** Railway flags any
+reference to a `RAILWAY_PUBLIC_DOMAIN` and suggests `RAILWAY_PRIVATE_DOMAIN`.
+That advice is for service-to-service connections. This URL is inlined into
+the browser bundle, and browsers can't reach `*.railway.internal`, so the
+private domain would break every page. `web-static` has no server, so nothing
+on Railway connects through this variable.
 
 **IaC can't create it.** `railway/iac` has no Website kind, so `.railway/railway.ts`
 declares `web-static` as an ordinary service. `plan` and `apply` are verified
@@ -307,7 +324,7 @@ production's was made. The first instance (dev's) came from:
 railway api 'mutation { serviceCreate(input: {
   projectId: "<project id>", environmentId: "<env id>",
   name: "web-static", kind: WEBSITE,
-  variables: { VITE_CONVEX_URL: "https://<backend domain>",
+  variables: { VITE_CONVEX_URL: "https://${{convex-backend.RAILWAY_PUBLIC_DOMAIN}}",
     RAILPACK_INSTALL_CMD: "pnpm install --frozen-lockfile --filter=pantry --filter=@pantry/web...",
     RAILPACK_BUILD_CMD: "pnpm build --filter=@pantry/web...",
     RAILPACK_SPA_OUTPUT_DIR: "apps/web/dist" } }) { id } }'
@@ -594,7 +611,7 @@ mind: nothing enforces any of those pairs.
 | | `ANTHROPIC_API_KEY` | optional (URL-import fallback); unset degrades by design |
 | | `FDC_API_KEY` | optional (live nutrition lookups); unset degrades by design |
 | | `PRICING_STORE_PROVIDER` | leave **unset**. Real store prices are opt-in and off is the shipped state |
-| `web-static` | `VITE_CONVEX_URL` | domain A. **Inlined at build time** by the Railpack build |
+| `web-static` | `VITE_CONVEX_URL` | `https://${{convex-backend.RAILWAY_PUBLIC_DOMAIN}}`, which resolves to domain A. **Inlined at build time** by the Railpack build. Keep the public domain despite Railway's egress warning (step 5) |
 | | `RAILPACK_INSTALL_CMD` | `pnpm install --frozen-lockfile --filter=pantry --filter=@pantry/web...` |
 | | `RAILPACK_BUILD_CMD` | `pnpm build --filter=@pantry/web...` |
 | | `RAILPACK_SPA_OUTPUT_DIR` | `apps/web/dist`. **Not** `RAILPACK_NO_SPA`: that stops Railpack treating the output as static, and the build fails |
@@ -656,7 +673,7 @@ tabulated rather than left to be rediscovered.
 | `RECIPE_SERVICE_SECRET`: Railway ↔ Convex env | every recipe call 401s; the app renders as if the user owns nothing |
 | `JWT_PRIVATE_KEY` ↔ `JWKS` (one keypair) | `Could not verify OIDC token claim` on sign-in |
 | Convex `SITE_URL` ↔ the web app's public domain | auth rejects the origin |
-| `VITE_CONVEX_URL` ↔ domain A | the app cannot reach the backend, **and the fix is a rebuild, not a variable edit** |
+| `VITE_CONVEX_URL` ↔ domain A | the app cannot reach the backend, **and the fix is a rebuild, not a variable edit**. The reference keeps the variable in step; the deployed bundle only catches up on the next build |
 | `INSTANCE_SECRET` ↔ `/convex/data/credentials` | the backend will not come up against its own data |
 
 ## Secrets that no backup contains
