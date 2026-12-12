@@ -114,10 +114,15 @@ export default defineRailway((c) => {
   // a timer, which is itself outbound traffic, so recipe-service may never
   // actually go idle. Sleeping it costs nothing if so; making it effective
   // means shortening the pool's idle timeouts.
-  // Declared only where true: Railway reports an unset sleepApplication as
-  // null, so declaring `false` leaves a change that every plan reports and no
-  // apply can ever settle.
-  const sleepWhenIdle = c.isEnvironment("production") ? {} : { sleepApplication: true };
+  // Both environments, recipe-service being the one user. Production's was
+  // turned on by hand on 2026-12-12 and declared here so promotions' topology
+  // check stays clean. The first request after an idle spell waits for it to
+  // wake.
+  //
+  // Never declare `false` instead of omitting it: Railway reports an unset
+  // sleepApplication as null, so `false` leaves a change that every plan
+  // reports and no apply can ever settle.
+  const sleepWhenIdle = { sleepApplication: true };
   // Railway's edge cache, which a Website always has. It must be declared:
   // omitting it plans a change to `null`.
   const cdn = { enabled: true };
