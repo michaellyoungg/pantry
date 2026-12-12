@@ -165,9 +165,14 @@ export default defineRailway((c) => {
   // VITE_CONVEX_URL. `cdn` must be declared. A Website reports it as enabled,
   // and omitting it plans a change.
   //
-  // Dev only until production is cut over: declared in production before that
-  // environment has the service, every promotion's topology check would fail
-  // on the pending add.
+  // Declared in BOTH environments. In production the first apply creates the
+  // instance; the kind is per service, so it comes up as a Website. Its
+  // variables are unmanaged and set by hand afterwards (docs/railway-deploy.md
+  // step 5b), so that first build runs without them, and nothing serves it
+  // until its domain becomes SITE_URL_PROD.
+  const webStaticDomain = c.isEnvironment("production")
+    ? "pantry-app.up.railway.app"
+    : "pantry-app-dev.up.railway.app";
   const webStatic = service("web-static", {
     source: github(repo, deployTrigger),
     build: {
@@ -186,6 +191,17 @@ export default defineRailway((c) => {
     },
     replicas: { [region]: 1 },
     cdn,
+    // Named, not generated: Railway's default is <service>-<env>, which says
+    // nothing about what it serves. These names are global across Railway
+    // (pantry-web was taken). This is the origin Convex auth checks, so it must
+    // equal SITE_URL_PROD / SITE_URL_DEV. A Website with edge caching also
+    // won't apply without a public domain.
+    //
+    // `plan` DOES NOT DIFF THIS for an existing service. It reads the live
+    // domains back and reports no change, just as it does for regions. The
+    // declaration is used when the instance is created; renaming an existing
+    // one is serviceDomainUpdate (docs/railway-deploy.md step 5b).
+    networking: { serviceDomains: { [webStaticDomain]: {} } },
   });
   const convexDashboard = service("convex-dashboard", {
     source: image(
@@ -193,7 +209,11 @@ export default defineRailway((c) => {
     ),
     build: { buildEnvironment: "V3", builder: "RAILPACK" },
     replicas: { [region]: 1 },
-    deploy: { ...sleepWhenIdle },
+    // Sleeps in BOTH environments. It is an operator tool nobody keeps open,
+    // and production's was set to sleep by hand, which this file said
+    // otherwise. That drift failed every promotion's topology check until it
+    // was declared here.
+    deploy: { sleepApplication: true },
   });
   const seed = service("seed", {
     // The import omitted this, so an apply would have nulled seed's source and
@@ -236,7 +256,7 @@ export default defineRailway((c) => {
     variables: { managed: false },
     resources: [
       web,
-      ...(c.isEnvironment("production") ? [] : [webStatic]),
+      webStatic,
       seed,
       recipeService,
       postgresVolumeMshb,

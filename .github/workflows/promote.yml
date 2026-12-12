@@ -138,6 +138,9 @@ jobs:
             --site-url "${{ vars.SITE_URL_PROD }}" > /dev/null
           echo "Convex schema and functions provisioned." >> "$GITHUB_STEP_SUMMARY"
 
+      # web is the Railway Website `web-static` (BL-0076); the old Caddy `web`
+      # service is no longer promoted. SITE_URL_PROD must be web-static's
+      # domain, or auth rejects the origin.
       - name: Deploy web at ${{ steps.sha.outputs.sha }}
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
@@ -147,8 +150,8 @@ jobs:
         run: |
           set -euo pipefail
           . "$GITHUB_WORKSPACE/.github/scripts/railway-deploy.sh"
-          deploy_service web
-          wait_for_service web
+          deploy_service web-static
+          wait_for_service web-static
 
       # A promotion is four steps against three systems, so a failure leaves a
       # defined but non-obvious half-state. The worst is a failed Convex step:

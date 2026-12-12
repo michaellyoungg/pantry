@@ -115,9 +115,17 @@ behaviour we want.
   On `web-static` in a browser: sign-up, sign-out and sign-in, a directly
   loaded `/plan` with the session kept, and `/recipes/catalog` rendering
   catalog recipes all work, with no console errors.
-- **Next: step 3, production.** Production's topology currently has
-  unrelated pre-existing drift (`convex-dashboard` `sleepApplication` set by
-  hand), which fails `promote.yml`'s check until it is resolved.
+- **2026-12-12: domains renamed to say what they serve.** The generated
+  `web-static-<env>` names were replaced with `pantry-app-dev` and
+  `pantry-app-prod` (`*.up.railway.app`). Dev's `SITE_URL` was moved again and
+  verified with sign-in and a `/plan` deep link.
+- **2026-12-12: production bootstrap.** The `convex-dashboard`
+  `sleepApplication` drift is now declared, so promotions pass their topology
+  check. `web-static`'s production instance came from an IaC apply (it's a
+  Website, because the kind is per service). Its production `main` trigger was
+  deleted, its domain renamed, and its variables set. `promote.yml` deploys
+  `web-static` instead of `web`. Step 3 finishes with the `SITE_URL_PROD`
+  switch and a promotion.
 
 ## Proposal
 
