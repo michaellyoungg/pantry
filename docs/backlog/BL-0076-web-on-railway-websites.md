@@ -1,7 +1,7 @@
 ---
 id: BL-0076
 title: Serve the web app from Railway Websites instead of a Caddy container
-status: proposed
+status: in-progress
 area: infra
 effort: M
 related_specs: []
@@ -64,16 +64,14 @@ changing production.
 
 ## Dev trial findings (2026-12-12)
 
-**Verdict: stopped. The `web` container stays.** Question 5 has no workable
-answer yet, and the Proposal says to stop in that case. Questions 3 and 7 are
-also regressions from what the Caddy image does today. Revisit when
-`railway/iac` can declare a Website service (see "When to revisit").
+**Verdict: go, with accepted trade-offs.** The first pass stopped on question
+5. A follow-up found that IaC accepts a Website declared as an ordinary
+`service()` (see row 5), so that blocker is gone. Questions 3 and 7 are
+accepted regressions (see "Decisions").
 
 The trial ran on a throwaway Website service, `web-static`, in **dev only**. It
 was created with `serviceCreate(kind: WEBSITE)` and served at
-`web-static-dev.up.railway.app`. Production was not touched. The service was
-deliberately not declared in `.railway/railway.ts`, so delete it once the
-trial is over (see question 5).
+`web-static-dev.up.railway.app`. Production was not touched.
 
 | # | Question | Answer |
 |---|---|---|
@@ -82,25 +80,30 @@ trial is over (see question 5).
 | 3 | Missing assets 404 | **Not achievable.** The SPA fallback is auto-detected and global: `/assets/does-not-exist.js` returns `index.html` with a 200. `_redirects` (`/assets/* /404.html 404` before `/* /index.html 200`) had no effect. Turning off SPA detection with `RAILPACK_NO_SPA=1` made Railpack stop treating the output as static, and the build failed. |
 | 3a | Cache headers (new) | **The docs are wrong for this layout.** Hashed bundles were served `public, max-age=0, must-revalidate, s-maxage=31536000`, not `immutable`. A `_headers` rule for `/assets/*` fixes the real bundles, but it also stamps `immutable` on the `index.html` that the fallback serves for a *missing* asset. A rollback that re-introduces that hash would then be poisoned in any browser that cached the miss. The choice is between revalidating every bundle (ETag, so it costs a 304) and that edge case. Brotli is served. |
 | 4 | Domain | **A new service gets a new domain**, so `SITE_URL` moves at cutover. The API also has `serviceKindUpdate`, which converts an existing service to a Website in place and would keep `web`'s domain. But it redeploys in **every environment at once**, so it can't be tried on dev alone, and "a Website can't be made an ordinary service yet": it is one-way. |
-| 5 | Config-as-code | **Blocker.** `railway` 3.22.0 (latest) has no Website kind in `railway/iac`, although the GraphQL API does (`ServiceKind.WEBSITE`). An undeclared Website is planned for deletion (`railway config plan` on dev: "1 to destroy: Delete service web-static"). `railway-iac.yml` refuses destructive plans, so the dev IaC run fails while one exists. In production it would fail `promote.yml`'s topology check on every promotion. |
+| 5 | Config-as-code | **Works if the Website is declared as an ordinary service.** `railway` 3.22.0 (latest) has no Website kind in `railway/iac`, although the GraphQL API does (`ServiceKind.WEBSITE`). Left undeclared, the Website is planned for deletion ("Delete service web-static"). That fails `railway-iac.yml`, which refuses destructive plans, and would fail `promote.yml`'s topology check on every promotion. Declared as `service("web-static", { source: github(...), build: { builder: "RAILPACK" }, cdn: { enabled: true } })`, `railway config plan --detailed-exit-code` on dev exits 0 with "already up to date". The SDK doesn't see the kind, so it doesn't fight it. **Caveats:** IaC can't *create* a Website. Each environment's service is created once with `serviceCreate(kind: WEBSITE)` and only declared afterwards. Kind drift is invisible to `plan`. |
 | 6 | Pinned promotion | **Works once the repo is connected.** `serviceInstanceDeployV2(commitSha: 0d96a7b…)` built that exact commit (`meta.commitHash` matched) as a static release. **Hazard:** on a service with no repo source (one created by `railway up`), the same call returns a deployment id, succeeds, and silently redeploys the last upload, ignoring `commitSha`. `deploy_service` would report success for the wrong code. |
 | 7 | Request logs | **None.** `railway logs --http` returned nothing for the Website after repeated requests, while `web`'s request appeared within 20s. Edge tracing exists but was not tried. |
 
 A failed Website build left the previous release serving, which is the
 behaviour we want.
 
-### When to revisit
+### Decisions
 
-When `railway/iac` gains a Website service kind. Watch the `railway` package's
-release notes; the API already has it, so the SDK is likely to follow. At that
-point questions 1, 2 and 6 are already answered, and the remaining work is:
-
-- decide question 3a (revalidation vs `_headers`),
-- accept or replace the request logs (question 7),
-- choose between a new service plus a `SITE_URL` move, or an in-place
-  `serviceKindUpdate` that converts both environments in one step,
-- add a guard to `deploy_service` that fails if the deployment's
-  `meta.commitHash` differs from `$SHA`.
+- **Question 3: accepted.** A missing `/assets/*` file returns `index.html`
+  with a 200, not a 404. A stale tab's lazy chunk fails to load either way;
+  only the browser error message differs. Drop that assertion from the smoke
+  checks.
+- **Question 3a: `_headers` marks `/assets/*` `immutable`.** This matches
+  today's Caddy behaviour for every real bundle. The cost is the rollback
+  edge case in row 3a, which needs a cached miss for a hash that a later
+  rollback brings back.
+- **Question 4: a new service plus a `SITE_URL` move.** `serviceKindUpdate`
+  can't be staged per environment and can't be undone.
+- **Question 6:** `deploy_service` fails if the deployment's `meta.commitHash`
+  differs from `$SHA`, so a Website that lost its repo source can't pass a
+  promotion with the wrong code.
+- **Question 7: accepted.** There are no request logs. Edge tracing is the
+  fallback if a routing bug needs diagnosing.
 
 ## Proposal
 
