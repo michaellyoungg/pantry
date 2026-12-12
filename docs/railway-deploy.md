@@ -306,17 +306,23 @@ a rebuild, not a variable edit.
 ### 5b. Web as a Railway Website (BL-0076, replacing step 5)
 
 `web-static` serves the same bundle as a Railway **Website**: a static release
-on Railway's CDN, with no container. It replaces `web` once production has run
-on it, and is **live in dev only** until then. See
+on Railway's CDN, with no container. **Both environments serve from it.**
+
+| Environment | Domain | `SITE_URL_*` |
+|---|---|---|
+| dev | `https://pantry-app-dev.up.railway.app` | `SITE_URL_DEV` |
+| production | `https://pantry-app-prod.up.railway.app` | `SITE_URL_PROD` |
+
+The old `web` service and its Caddy image are kept until production has run on
+`web-static` for a while; nothing deploys or promotes them any more. See
 [BL-0076](backlog/BL-0076-web-on-railway-websites.md) for the trial behind
 this.
 
 **IaC can't create it.** `railway/iac` has no Website kind, so `.railway/railway.ts`
-declares `web-static` as an ordinary service. That is verified safe for `plan`
-and `apply` on an existing Website, but an apply into an environment without
-one would create an ordinary container. Create each environment's instance by
-hand first, with its variables (table below) set at creation so the first
-build has them:
+declares `web-static` as an ordinary service. `plan` and `apply` are verified
+safe on an existing Website. The kind is set per service, so an apply that
+creates a new environment's instance makes it a Website too. That is how
+production's was made. The first instance (dev's) came from:
 
 ```bash
 railway api 'mutation { serviceCreate(input: {
@@ -328,8 +334,28 @@ railway api 'mutation { serviceCreate(input: {
     RAILPACK_SPA_OUTPUT_DIR: "apps/web/dist" } }) { id } }'
 railway api 'mutation { serviceConnect(id: "<web-static id>",
   input: { repo: "michaellyoungg/pantry", branch: "main" }) { id } }'
-railway domain -s web-static -e <env>
 ```
+
+**Adding it to an environment through IaC takes three manual corrections.**
+This was production's bootstrap on 2026-12-12.
+
+1. **IaC refuses a new instance whose `github()` source has no branch.**
+   Production's declaration has none on purpose (no trigger), so apply once
+   from a temporary copy of the file with `branch: "main"` on `web-static`
+   only. `plan` must show exactly `+ Create service web-static`.
+2. **That apply creates a production trigger on `main`. Delete it at once:**
+   `railway api 'mutation { deploymentTriggerDelete(id: "<trigger id>") }'`.
+   List triggers with the query under [How code reaches each
+   environment](#how-code-reaches-each-environment); only dev rows may remain.
+3. **The declared domain is ignored, even on creation.** Railway generates
+   `web-static-<env>-<hash>`. Rename it with `serviceDomainUpdate`
+   (`domain: "<name>.up.railway.app"`). `*.up.railway.app` names are global:
+   `pantry-web` and `pantry-app` were taken. Then set the variables below with
+   `railway variable set -s web-static -e <env> --skip-deploys`.
+
+The first apply also fails with "Edge caching needs a public domain on the
+service" if the file declares `cdn` and the service has no domain yet.
+Declaring the domain in `networking.serviceDomains` satisfies it.
 
 **`serviceConnect` is mandatory, not tidy-up.** Without a repo source,
 `serviceInstanceDeployV2` ignores `commitSha`, redeploys the last upload, and
@@ -439,7 +465,8 @@ someone choosing it.
 
 | Service | `dev` | `production` |
 |---|---|---|
-| `web`, `recipe-service`, `seed` | repo trigger on `main`, ungated | **no trigger**; deployed only by `promote.yml` |
+| `web-static`, `recipe-service`, `seed` | repo trigger on `main`, ungated | **no trigger**; deployed only by `promote.yml` |
+| `web` (Caddy, retired) | repo trigger on `main`, ungated | **no trigger**; no longer promoted |
 | Convex functions | `deploy-convex.yml` on a push to `main` touching `packages/convex/` or the provisioning scripts | a step inside `promote.yml` |
 | `Postgres`, `convex-backend`, `convex-dashboard` | pinned images, no trigger | pinned images, no trigger |
 | Topology (`.railway/railway.ts`) | `railway-iac.yml` on a push to `main` touching `.railway/**` | `railway-iac.yml`, dispatched by hand |

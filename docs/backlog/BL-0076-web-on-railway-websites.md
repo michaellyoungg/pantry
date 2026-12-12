@@ -62,6 +62,71 @@ changing production.
 7. **Request logs.** Caddy's `log` was added to debug the SPA fallback. Check
    whether a Website's requests appear in Railway's logs or HTTP request view.
 
+## Dev trial findings (2026-12-12)
+
+**Verdict: go, with accepted trade-offs.** The first pass stopped on question
+5. A follow-up found that IaC accepts a Website declared as an ordinary
+`service()` (see row 5), so that blocker is gone. Questions 3 and 7 are
+accepted regressions (see "Decisions").
+
+The trial ran on a throwaway Website service, `web-static`, in **dev only**. It
+was created with `serviceCreate(kind: WEBSITE)` and served at
+`web-static-dev.up.railway.app`. Production was not touched.
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Workspace build | **Works, no Dockerfile.** Railpack honours service variables `RAILPACK_INSTALL_CMD=pnpm install --frozen-lockfile --filter=pantry --filter=@pantry/web...`, `RAILPACK_BUILD_CMD=pnpm build --filter=@pantry/web...` and `RAILPACK_SPA_OUTPUT_DIR=apps/web/dist`. All four workspace packages built first, and the deployment recorded `website.runtime: static`. |
+| 2 | `VITE_CONVEX_URL` | **Works.** The service variable reached the build and was inlined into the bundle. |
+| 3 | Missing assets 404 | **Not achievable.** The SPA fallback is auto-detected and global: `/assets/does-not-exist.js` returns `index.html` with a 200. `_redirects` (`/assets/* /404.html 404` before `/* /index.html 200`) had no effect. Turning off SPA detection with `RAILPACK_NO_SPA=1` made Railpack stop treating the output as static, and the build failed. |
+| 3a | Cache headers (new) | **The docs are wrong for this layout.** Hashed bundles were served `public, max-age=0, must-revalidate, s-maxage=31536000`, not `immutable`. A `_headers` rule for `/assets/*` fixes the real bundles, but it also stamps `immutable` on the `index.html` that the fallback serves for a *missing* asset. A rollback that re-introduces that hash would then be poisoned in any browser that cached the miss. The choice is between revalidating every bundle (ETag, so it costs a 304) and that edge case. Brotli is served. |
+| 4 | Domain | **A new service gets a new domain**, so `SITE_URL` moves at cutover. The API also has `serviceKindUpdate`, which converts an existing service to a Website in place and would keep `web`'s domain. But it redeploys in **every environment at once**, so it can't be tried on dev alone, and "a Website can't be made an ordinary service yet": it is one-way. |
+| 5 | Config-as-code | **Works if the Website is declared as an ordinary service.** `railway` 3.22.0 (latest) has no Website kind in `railway/iac`, although the GraphQL API does (`ServiceKind.WEBSITE`). Left undeclared, the Website is planned for deletion ("Delete service web-static"). That fails `railway-iac.yml`, which refuses destructive plans, and would fail `promote.yml`'s topology check on every promotion. Declared as `service("web-static", { source: github(...), build: { builder: "RAILPACK" }, cdn: { enabled: true } })`, `railway config plan --detailed-exit-code` on dev exits 0 with "already up to date". The SDK doesn't see the kind, so it doesn't fight it. **Caveats:** IaC can't *create* a Website. Each environment's service is created once with `serviceCreate(kind: WEBSITE)` and only declared afterwards. Kind drift is invisible to `plan`. |
+| 6 | Pinned promotion | **Works once the repo is connected.** `serviceInstanceDeployV2(commitSha: 0d96a7b…)` built that exact commit (`meta.commitHash` matched) as a static release. **Hazard:** on a service with no repo source (one created by `railway up`), the same call returns a deployment id, succeeds, and silently redeploys the last upload, ignoring `commitSha`. `deploy_service` would report success for the wrong code. |
+| 7 | Request logs | **None.** `railway logs --http` returned nothing for the Website after repeated requests, while `web`'s request appeared within 20s. Edge tracing exists but was not tried. |
+
+A failed Website build left the previous release serving, which is the
+behaviour we want.
+
+### Decisions
+
+- **Question 3: accepted.** A missing `/assets/*` file returns `index.html`
+  with a 200, not a 404. A stale tab's lazy chunk fails to load either way;
+  only the browser error message differs. Drop that assertion from the smoke
+  checks.
+- **Question 3a: `_headers` marks `/assets/*` `immutable`.** This matches
+  today's Caddy behaviour for every real bundle. The cost is the rollback
+  edge case in row 3a, which needs a cached miss for a hash that a later
+  rollback brings back.
+- **Question 4: a new service plus a `SITE_URL` move.** `serviceKindUpdate`
+  can't be staged per environment and can't be undone.
+- **Question 6:** `deploy_service` fails if the deployment's `meta.commitHash`
+  differs from `$SHA`, so a Website that lost its repo source can't pass a
+  promotion with the wrong code.
+- **Question 7: accepted.** There are no request logs. Edge tracing is the
+  fallback if a routing bug needs diagnosing.
+
+## Progress
+
+- **2026-12-12: steps 1 and 2 are done.** #273 declared `web-static` in
+  `.railway/railway.ts` (dev only), added `_headers`, and made
+  `wait_for_service` fail a deployment with no recorded commit. Dev was then
+  cut over: `SITE_URL_DEV` was set to `https://web-static-dev.up.railway.app`
+  and dev Convex re-provisioned (`deploy-convex.yml`, `--preserve-auth-keys`).
+  On `web-static` in a browser: sign-up, sign-out and sign-in, a directly
+  loaded `/plan` with the session kept, and `/recipes/catalog` rendering
+  catalog recipes all work, with no console errors.
+- **2026-12-12: domains renamed to say what they serve.** The generated
+  `web-static-<env>` names were replaced with `pantry-app-dev` and
+  `pantry-app-prod` (`*.up.railway.app`). Dev's `SITE_URL` was moved again and
+  verified with sign-in and a `/plan` deep link.
+- **2026-12-12: production bootstrap.** The `convex-dashboard`
+  `sleepApplication` drift is now declared, so promotions pass their topology
+  check. `web-static`'s production instance came from an IaC apply (it's a
+  Website, because the kind is per service). Its production `main` trigger was
+  deleted, its domain renamed, and its variables set. `promote.yml` deploys
+  `web-static` instead of `web`. Step 3 finishes with the `SITE_URL_PROD`
+  switch and a promotion.
+
 ## Proposal
 
 1. Create a Website service alongside `web` in dev and answer the open
