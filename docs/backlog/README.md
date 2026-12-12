@@ -113,3 +113,4 @@ it can be filtered/sorted/updated programmatically.
 | [BL-0073](BL-0073-nightly-mobile-e2e.md) | Nightly mobile e2e — flow parity with the browser suite | done | mobile | L |
 | [BL-0074](BL-0074-e2e-residual-write-flakes.md) | Three e2e assertions that fail when a write quietly does not land | done | infra | S |
 | [BL-0075](BL-0075-convex-client-compat.md) | Bound client and function skew with a compatibility gate and return validators | proposed | infra | M |
+| [BL-0076](BL-0076-web-on-railway-websites.md) | Serve the web app from Railway Websites instead of a Caddy container | in-progress | infra | M |
