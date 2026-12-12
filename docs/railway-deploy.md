@@ -499,10 +499,14 @@ merge. The two are distinguishable in the deployment history: a trigger
 deployment carries `meta.commitHash` and `meta.branch` with no `meta.patchId`,
 and an apply-queued one carries `meta.patchId = iac-change-set/...`.
 
-`watchPatterns` is **unset**, so the trigger fires on any file change. The
-merge of michaellyoungg/pantry#257 touched only `.github/**` and `.railway/**`
-and still rebuilt all three dev services two seconds later. Capturing
-`watchPatterns` in `.railway/railway.ts` is outstanding work.
+**Each triggered service has `watchPatterns`, so dev only rebuilds what a
+merge can change.** `web-static` watches `apps/web/**`, `packages/**` and the
+root workspace manifests; `recipe-service` and `seed` watch
+`apps/recipe-service/**`. A merge that touches none of a service's patterns
+shows that service's deployment as `SKIPPED`. Patterns match from the repo
+root even when `rootDirectory` is set, and they only filter push triggers:
+`promote.yml`'s pinned deploys ignore them. Before this, every merge rebuilt
+every service and re-ran the seed job on dev, docs-only ones included.
 
 ### Promoting to production
 

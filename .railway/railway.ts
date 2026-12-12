@@ -114,10 +114,15 @@ export default defineRailway((c) => {
   // a timer, which is itself outbound traffic, so recipe-service may never
   // actually go idle. Sleeping it costs nothing if so; making it effective
   // means shortening the pool's idle timeouts.
-  // Declared only where true: Railway reports an unset sleepApplication as
-  // null, so declaring `false` leaves a change that every plan reports and no
-  // apply can ever settle.
-  const sleepWhenIdle = c.isEnvironment("production") ? {} : { sleepApplication: true };
+  // Both environments, recipe-service being the one user. Production's was
+  // turned on by hand on 2026-12-12 and declared here so promotions' topology
+  // check stays clean. The first request after an idle spell waits for it to
+  // wake.
+  //
+  // Never declare `false` instead of omitting it: Railway reports an unset
+  // sleepApplication as null, so `false` leaves a change that every plan
+  // reports and no apply can ever settle.
+  const sleepWhenIdle = { sleepApplication: true };
   // Railway's edge cache, which a Website always has. It must be declared:
   // omitting it plans a change to `null`.
   const cdn = { enabled: true };
@@ -192,6 +197,17 @@ export default defineRailway((c) => {
     // was declared here.
     deploy: { sleepApplication: true },
   });
+  // Rebuild recipe-service and seed only when their image can change. The
+  // image's build context is apps/recipe-service: the Dockerfile copies only
+  // that directory, and every go:embed file lives under it. Patterns are
+  // matched from the REPO ROOT even though rootDirectory is set (Railway's
+  // build-configuration docs), and the no-leading-slash form is proven by
+  // web-static, whose dev deploy was SKIPPED for the docs-only #277.
+  //
+  // This only filters dev's push trigger. Production has no trigger, and
+  // promote.yml deploys a pinned commit regardless. Without it, every merge
+  // (docs included) rebuilt both services and re-ran the seed job on dev.
+  const recipeServiceWatch = ["apps/recipe-service/**"];
   const seed = service("seed", {
     // The import omitted this, so an apply would have nulled seed's source and
     // left it unbuildable. It shares recipe-service's image and overrides the
@@ -204,6 +220,7 @@ export default defineRailway((c) => {
       buildEnvironment: "V3",
       builder: "DOCKERFILE",
       dockerfilePath: "Dockerfile",
+      watchPatterns: recipeServiceWatch,
     },
     start: "/seed",
     replicas: { [region]: 1 },
@@ -218,6 +235,7 @@ export default defineRailway((c) => {
       buildEnvironment: "V3",
       builder: "DOCKERFILE",
       dockerfilePath: "Dockerfile",
+      watchPatterns: recipeServiceWatch,
     },
     replicas: { [region]: 1 },
     deploy: { ...sleepWhenIdle },
