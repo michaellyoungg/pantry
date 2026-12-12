@@ -1,7 +1,7 @@
 ---
 id: BL-0076
 title: Serve the web app from Railway Websites instead of a Caddy container
-status: in-progress
+status: done
 area: infra
 effort: M
 related_specs: []
@@ -135,10 +135,13 @@ behaviour we want.
   `immutable`, and the logged-out app boots with no console errors. The first
   production build, queued by the bootstrap apply before the variables were
   set, failed (`go: not found`, from the root build) and was never served.
-- **Next: step 4.** Once production has run on `web-static` for a while, delete
-  the `web` service (which also retires `web-dev-115d` and
-  `web-production-2d058`), `apps/web/Dockerfile`, `apps/web/Caddyfile` and
-  `scripts/smoke-web-image.sh`. Then mark this item done.
+- **2026-12-12: step 4 done, `web` retired.** The `web` service was removed
+  from `.railway/railway.ts` and deleted in both environments, along with its
+  `*-115d`/`*-2d058` domains. `apps/web/Dockerfile`, `apps/web/Caddyfile`,
+  `scripts/smoke-web-image.sh` and `.dockerignore` (used only by that image)
+  were deleted too. The declared production domain was corrected to
+  `pantry-app-prod`; `plan` doesn't compare domains, so it had never flagged
+  the stale `pantry-app`.
 
 ## Proposal
 
