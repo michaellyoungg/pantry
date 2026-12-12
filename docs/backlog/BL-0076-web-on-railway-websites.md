@@ -105,6 +105,20 @@ behaviour we want.
 - **Question 7: accepted.** There are no request logs. Edge tracing is the
   fallback if a routing bug needs diagnosing.
 
+## Progress
+
+- **2026-12-12: steps 1 and 2 are done.** #273 declared `web-static` in
+  `.railway/railway.ts` (dev only), added `_headers`, and made
+  `wait_for_service` fail a deployment with no recorded commit. Dev was then
+  cut over: `SITE_URL_DEV` was set to `https://web-static-dev.up.railway.app`
+  and dev Convex re-provisioned (`deploy-convex.yml`, `--preserve-auth-keys`).
+  On `web-static` in a browser: sign-up, sign-out and sign-in, a directly
+  loaded `/plan` with the session kept, and `/recipes/catalog` rendering
+  catalog recipes all work, with no console errors.
+- **Next: step 3, production.** Production's topology currently has
+  unrelated pre-existing drift (`convex-dashboard` `sleepApplication` set by
+  hand), which fails `promote.yml`'s check until it is resolved.
+
 ## Proposal
 
 1. Create a Website service alongside `web` in dev and answer the open

@@ -307,7 +307,10 @@ a rebuild, not a variable edit.
 
 `web-static` serves the same bundle as a Railway **Website**: a static release
 on Railway's CDN, with no container. It replaces `web` once production has run
-on it, and is **live in dev only** until then. See
+on it. **Dev is cut over:** `SITE_URL_DEV` and dev Convex's `SITE_URL`
+point at `https://web-static-dev.up.railway.app`, so dev sign-in works there
+and no longer on `web`'s old dev domain. Production still serves from `web`.
+See
 [BL-0076](backlog/BL-0076-web-on-railway-websites.md) for the trial behind
 this.
 
