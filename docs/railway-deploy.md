@@ -303,6 +303,53 @@ build, and Vite inlines it. Set it before the first build; changing it later is
 a rebuild, not a variable edit.
 
 
+### 5b. Web as a Railway Website (BL-0076, replacing step 5)
+
+`web-static` serves the same bundle as a Railway **Website**: a static release
+on Railway's CDN, with no container. It replaces `web` once production has run
+on it, and is **live in dev only** until then. See
+[BL-0076](backlog/BL-0076-web-on-railway-websites.md) for the trial behind
+this.
+
+**IaC can't create it.** `railway/iac` has no Website kind, so `.railway/railway.ts`
+declares `web-static` as an ordinary service. That is verified safe for `plan`
+and `apply` on an existing Website, but an apply into an environment without
+one would create an ordinary container. Create each environment's instance by
+hand first, with its variables (table below) set at creation so the first
+build has them:
+
+```bash
+railway api 'mutation { serviceCreate(input: {
+  projectId: "<project id>", environmentId: "<env id>",
+  name: "web-static", kind: WEBSITE,
+  variables: { VITE_CONVEX_URL: "https://<backend domain>",
+    RAILPACK_INSTALL_CMD: "pnpm install --frozen-lockfile --filter=pantry --filter=@pantry/web...",
+    RAILPACK_BUILD_CMD: "pnpm build --filter=@pantry/web...",
+    RAILPACK_SPA_OUTPUT_DIR: "apps/web/dist" } }) { id } }'
+railway api 'mutation { serviceConnect(id: "<web-static id>",
+  input: { repo: "michaellyoungg/pantry", branch: "main" }) { id } }'
+railway domain -s web-static -e <env>
+```
+
+**`serviceConnect` is mandatory, not tidy-up.** Without a repo source,
+`serviceInstanceDeployV2` ignores `commitSha`, redeploys the last upload, and
+reports success. `wait_for_service` now fails a deployment that records no
+commit, so a disconnected Website fails a promotion instead of shipping the
+wrong code. `serviceConnect` with **no** `branch` failed with "Problem
+processing request". Pass one.
+
+`railway up --website` is for experiments only, for the same reason: it
+creates a service with no repo source.
+
+**Behaviour that differs from the Caddy image**, all accepted in BL-0076:
+
+- A missing `/assets/*` file gets `index.html` with a 200, not a 404. The SPA
+  fallback is global, and `_redirects` can't carve `/assets/` out of it.
+- Hashed bundles are `immutable` only because of `apps/web/public/_headers`.
+  Railway's default for them is `max-age=0, must-revalidate`.
+- There are no HTTP request logs: `railway logs --http` returns nothing.
+- A failed build leaves the previous release serving.
+
 ### 6. Provision the Convex deployment
 
 From a checkout, with the admin key from step 3:
@@ -543,6 +590,10 @@ mind: nothing enforces any of those pairs.
 | | `FDC_API_KEY` | optional (live nutrition lookups); unset degrades by design |
 | | `PRICING_STORE_PROVIDER` | leave **unset**. Real store prices are opt-in and off is the shipped state |
 | `web` | `VITE_CONVEX_URL` | domain A. **A build argument, inlined at build time** |
+| `web-static` | `VITE_CONVEX_URL` | domain A, as for `web`. Inlined by the Railpack build |
+| | `RAILPACK_INSTALL_CMD` | `pnpm install --frozen-lockfile --filter=pantry --filter=@pantry/web...` |
+| | `RAILPACK_BUILD_CMD` | `pnpm build --filter=@pantry/web...` |
+| | `RAILPACK_SPA_OUTPUT_DIR` | `apps/web/dist`. **Not** `RAILPACK_NO_SPA`: that stops Railpack treating the output as static, and the build fails |
 
 Two traps in `POSTGRES_URL`:
 
@@ -627,8 +678,9 @@ All seven, in a browser, against the public URL:
 6. Reload, and confirm the checked item persisted.
 7. Open `https://<the web domain>/plan` **directly**, in a fresh tab. This is
    the SPA fallback: TanStack Router owns routing on the client, so without the
-   Caddy `try_files` fallback every deep link and every refresh outside `/`
-   returns 404 in production while working perfectly in dev.
+   fallback (Caddy's `try_files` on `web`, Railpack's auto-detected fallback
+   on `web-static`) every deep link and every refresh outside `/` returns 404
+   in production while working perfectly in dev.
 
 Step 7 is the one that only fails in production, so it is the one most worth
 doing deliberately.

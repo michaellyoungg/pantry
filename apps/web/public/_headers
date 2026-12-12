@@ -1,0 +1,11 @@
+# Railway Website response headers (BL-0076). Vite copies this into dist/.
+#
+# Railway serves hashed bundles with max-age=0 + must-revalidate by default,
+# despite its docs, so every load would revalidate every chunk. These URLs are
+# content-addressed and never change. Known cost: the SPA fallback is global,
+# so a MISSING /assets/* path gets index.html, and this rule marks that
+# response immutable too. See BL-0076 question 3a.
+#
+# Harmless under the Caddy image, which serves this file as plain text.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

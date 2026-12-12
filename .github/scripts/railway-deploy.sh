@@ -65,11 +65,20 @@ wait_for_service() {
     # sleepApplication service does on purpose.
     SUCCESS | SLEEPING)
       commit="$(jq -r '.data.deployment.meta.commitHash // ""' <<<"$resp")"
-      if [ -n "$commit" ] && [ "$commit" != "$SHA" ]; then
+      # A MISSING hash fails too (BL-0076). On a service with no repo source,
+      # serviceInstanceDeployV2 ignores commitSha, redeploys the last upload,
+      # and reports SUCCESS with no commitHash at all, so "absent" is the
+      # wrong-code case, not an unknown to wave through. Every service this
+      # pipeline deploys is repo-sourced and always records one.
+      if [ -z "$commit" ]; then
+        echo "::error::$name deployed with no commit recorded; is the service still connected to the repo?"
+        return 1
+      fi
+      if [ "$commit" != "$SHA" ]; then
         echo "::error::$name deployed $commit, not the promoted $SHA"
         return 1
       fi
-      echo "$name: $status at ${commit:-unknown}"
+      echo "$name: $status at $commit"
       return 0
       ;;
     # The only states that are still going somewhere. Everything else in
