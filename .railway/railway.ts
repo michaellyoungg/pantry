@@ -143,6 +143,50 @@ export default defineRailway((c) => {
     cdn,
     deploy: { ...sleepWhenIdle },
   });
+  // The web app as a Railway Website (BL-0076): a static release served from
+  // Railway's CDN with no container, replacing `web` once production has run
+  // on it.
+  //
+  // railway/iac (3.22.0) CANNOT MODEL A WEBSITE. Declaring it as an ordinary
+  // service is deliberate and was verified on dev: `plan` is clean and
+  // `apply` leaves the kind alone, because the SDK neither sees nor sets it.
+  // Two consequences follow:
+  //
+  //   * IaC can't CREATE it. An apply into an environment without one would
+  //     make an ordinary container service. Each environment's instance is
+  //     created once with serviceCreate(kind: WEBSITE) before it appears
+  //     here; see docs/railway-deploy.md.
+  //   * Leaving it OUT of this file is not neutral. An undeclared service is
+  //     planned for deletion, which fails railway-iac.yml and every
+  //     promotion's topology check.
+  //
+  // The build is configured by unmanaged service variables, not here:
+  // RAILPACK_INSTALL_CMD, RAILPACK_BUILD_CMD, RAILPACK_SPA_OUTPUT_DIR and
+  // VITE_CONVEX_URL. `cdn` must be declared. A Website reports it as enabled,
+  // and omitting it plans a change.
+  //
+  // Dev only until production is cut over: declared in production before that
+  // environment has the service, every promotion's topology check would fail
+  // on the pending add.
+  const webStatic = service("web-static", {
+    source: github(repo, deployTrigger),
+    build: {
+      buildEnvironment: "V3",
+      builder: "RAILPACK",
+      // Only what the bundle is built from. Without these, every merge
+      // (including Go-only and docs-only ones) rebuilds the site.
+      watchPatterns: [
+        "apps/web/**",
+        "packages/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "turbo.json",
+      ],
+    },
+    replicas: { [region]: 1 },
+    cdn,
+  });
   const convexDashboard = service("convex-dashboard", {
     source: image(
       "ghcr.io/convex/convex-dashboard@sha256:caf95d3f2241cddc103a84b728294fa0777c6acc291a2c4612c1d06faaa1c43a",
@@ -192,6 +236,7 @@ export default defineRailway((c) => {
     variables: { managed: false },
     resources: [
       web,
+      ...(c.isEnvironment("production") ? [] : [webStatic]),
       seed,
       recipeService,
       postgresVolumeMshb,
