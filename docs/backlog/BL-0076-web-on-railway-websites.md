@@ -1,7 +1,7 @@
 ---
 id: BL-0076
 title: Serve the web app from Railway Websites instead of a Caddy container
-status: in-progress
+status: done
 area: infra
 effort: M
 related_specs: []
@@ -126,6 +126,22 @@ behaviour we want.
   deleted, its domain renamed, and its variables set. `promote.yml` deploys
   `web-static` instead of `web`. Step 3 finishes with the `SITE_URL_PROD`
   switch and a promotion.
+- **2026-12-12: production cut over (step 3 done).** `SITE_URL_PROD` was set to
+  `https://pantry-app-prod.up.railway.app` and `b7ca073` promoted
+  ([run 48935824869](https://github.com/michaellyoungg/pantry/actions/runs/48935824869)).
+  The topology check passed, Convex was re-provisioned, and `web-static` was
+  deployed at exactly that commit as a static release. Checked: deep links
+  serve the app, the bundle inlines production Convex, bundles are
+  `immutable`, and the logged-out app boots with no console errors. The first
+  production build, queued by the bootstrap apply before the variables were
+  set, failed (`go: not found`, from the root build) and was never served.
+- **2026-12-12: step 4 done, `web` retired.** The `web` service was removed
+  from `.railway/railway.ts` and deleted in both environments, along with its
+  `*-115d`/`*-2d058` domains. `apps/web/Dockerfile`, `apps/web/Caddyfile`,
+  `scripts/smoke-web-image.sh` and `.dockerignore` (used only by that image)
+  were deleted too. The declared production domain was corrected to
+  `pantry-app-prod`; `plan` doesn't compare domains, so it had never flagged
+  the stale `pantry-app`.
 
 ## Proposal
 

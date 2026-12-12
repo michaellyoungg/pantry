@@ -37,8 +37,6 @@ data as losable and do not put anything in it you would be upset to lose.
 - A password manager entry ready **before** you start. Four secrets created
   during this procedure exist in no backup; see
   [Secrets that no backup contains](#secrets-that-no-backup-contains).
-- Docker locally, if you want to verify the web image before deploying it:
-  `bash scripts/smoke-web-image.sh`.
 - **An SSH keypair, registered with Railway.** `railway ssh` is the only way to
   reach a container, and both creating the second database and generating the
   admin key need it. There is no way round it:
@@ -282,41 +280,22 @@ A healthy start logs `store selected kind="postgres"` and
 degrading without (`ANTHROPIC_API_KEY unset`, and so on), which is the designed
 behaviour rather than a warning.
 
-### 5. Web, and note its domain
+### 5. Web, as a Railway Website, and note its domain
 
-```bash
-railway add -s web
-railway variable set -s web "VITE_CONVEX_URL=https://<backend domain>"
-railway api 'mutation { serviceInstanceUpdate(
-  serviceId: "<web id>", environmentId: "<env id>",
-  input: { dockerfilePath: "apps/web/Dockerfile" }) }'
-cd "$(git rev-parse --show-toplevel)" && railway up -s web -d -y
-railway domain -s web
-```
-
-`rootDirectory` stays unset here, because this image's context **is** the repo
-root: `@pantry/web` resolves four workspace packages through their built
-`dist/`.
-
-`VITE_CONVEX_URL` is a service variable, which Railway passes to the Docker
-build, and Vite inlines it. Set it before the first build; changing it later is
-a rebuild, not a variable edit.
-
-
-### 5b. Web as a Railway Website (BL-0076, replacing step 5)
-
-`web-static` serves the same bundle as a Railway **Website**: a static release
-on Railway's CDN, with no container. **Both environments serve from it.**
+`web-static` serves the web app as a Railway **Website** (BL-0076): a static
+release on Railway's CDN, with no container. It replaced a Caddy container
+service called `web`, which was deleted on 2026-12-12.
 
 | Environment | Domain | `SITE_URL_*` |
 |---|---|---|
 | dev | `https://pantry-app-dev.up.railway.app` | `SITE_URL_DEV` |
 | production | `https://pantry-app-prod.up.railway.app` | `SITE_URL_PROD` |
 
-The old `web` service and its Caddy image are kept until production has run on
-`web-static` for a while; nothing deploys or promotes them any more. See
-[BL-0076](backlog/BL-0076-web-on-railway-websites.md) for the trial behind
-this.
+See [BL-0076](backlog/BL-0076-web-on-railway-websites.md) for the trial and
+decisions behind this.
+
+`VITE_CONVEX_URL` is a service variable that the Railpack build inlines. Set it
+before the first build; changing it later is a rebuild, not a variable edit.
 
 **IaC can't create it.** `railway/iac` has no Website kind, so `.railway/railway.ts`
 declares `web-static` as an ordinary service. `plan` and `apply` are verified
@@ -367,7 +346,7 @@ processing request". Pass one.
 `railway up --website` is for experiments only, for the same reason: it
 creates a service with no repo source.
 
-**Behaviour that differs from the Caddy image**, all accepted in BL-0076:
+**Behaviour that differs from the old Caddy image**, all accepted in BL-0076:
 
 - A missing `/assets/*` file gets `index.html` with a 200, not a 404. The SPA
   fallback is global, and `_redirects` can't carve `/assets/` out of it.
@@ -466,7 +445,6 @@ someone choosing it.
 | Service | `dev` | `production` |
 |---|---|---|
 | `web-static`, `recipe-service`, `seed` | repo trigger on `main`, ungated | **no trigger**; deployed only by `promote.yml` |
-| `web` (Caddy, retired) | repo trigger on `main`, ungated | **no trigger**; no longer promoted |
 | Convex functions | `deploy-convex.yml` on a push to `main` touching `packages/convex/` or the provisioning scripts | a step inside `promote.yml` |
 | `Postgres`, `convex-backend`, `convex-dashboard` | pinned images, no trigger | pinned images, no trigger |
 | Topology (`.railway/railway.ts`) | `railway-iac.yml` on a push to `main` touching `.railway/**` | `railway-iac.yml`, dispatched by hand |
@@ -524,7 +502,7 @@ each:
 2. `recipe-service` and `seed`, both pinned to the commit.
 3. The Convex schema and functions, via `scripts/provision-convex.sh
    --preserve-auth-keys`.
-4. `web`.
+4. `web-static`.
 
 Backend leads because the failure that matters is a new frontend calling a
 function that is not deployed yet. BL-0075 requires breaking changes to ship
@@ -616,8 +594,7 @@ mind: nothing enforces any of those pairs.
 | | `ANTHROPIC_API_KEY` | optional (URL-import fallback); unset degrades by design |
 | | `FDC_API_KEY` | optional (live nutrition lookups); unset degrades by design |
 | | `PRICING_STORE_PROVIDER` | leave **unset**. Real store prices are opt-in and off is the shipped state |
-| `web` | `VITE_CONVEX_URL` | domain A. **A build argument, inlined at build time** |
-| `web-static` | `VITE_CONVEX_URL` | domain A, as for `web`. Inlined by the Railpack build |
+| `web-static` | `VITE_CONVEX_URL` | domain A. **Inlined at build time** by the Railpack build |
 | | `RAILPACK_INSTALL_CMD` | `pnpm install --frozen-lockfile --filter=pantry --filter=@pantry/web...` |
 | | `RAILPACK_BUILD_CMD` | `pnpm build --filter=@pantry/web...` |
 | | `RAILPACK_SPA_OUTPUT_DIR` | `apps/web/dist`. **Not** `RAILPACK_NO_SPA`: that stops Railpack treating the output as static, and the build fails |
@@ -705,8 +682,7 @@ All seven, in a browser, against the public URL:
 6. Reload, and confirm the checked item persisted.
 7. Open `https://<the web domain>/plan` **directly**, in a fresh tab. This is
    the SPA fallback: TanStack Router owns routing on the client, so without the
-   fallback (Caddy's `try_files` on `web`, Railpack's auto-detected fallback
-   on `web-static`) every deep link and every refresh outside `/` returns 404
+   fallback (Railpack's auto-detected one on `web-static`) every deep link and every refresh outside `/` returns 404
    in production while working perfectly in dev.
 
 Step 7 is the one that only fails in production, so it is the one most worth

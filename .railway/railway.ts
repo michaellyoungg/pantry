@@ -118,34 +118,11 @@ export default defineRailway((c) => {
   // null, so declaring `false` leaves a change that every plan reports and no
   // apply can ever settle.
   const sleepWhenIdle = c.isEnvironment("production") ? {} : { sleepApplication: true };
-  // Railway's edge cache, on in both environments. Production already had it on
-  // and this file did not declare it, so the first production apply would have
-  // turned it off — graded `safe`, so --confirm-destructive would not have
-  // stopped it either.
-  //
-  // Caching is correct for this app precisely because the image sets the headers
-  // for it: `no-cache` on index.html and immutable on /assets/*. htmlCaching
-  // defaults to "auto", which follows those, so the shell revalidates on every
-  // load and only the hashed bundles are served from the edge. That is also why
-  // it is safe on dev: a deploy cannot leave you looking at a stale app, because
-  // the document that names the bundles is never cached.
+  // Railway's edge cache, which a Website always has. It must be declared:
+  // omitting it plans a change to `null`.
   const cdn = { enabled: true };
-  const web = service("web", {
-    // No rootDirectory: this image's build context IS the repo root, because
-    // @pantry/web resolves four workspace packages through their built dist/.
-    source: github(repo, deployTrigger),
-    build: {
-      buildEnvironment: "V3",
-      builder: "DOCKERFILE",
-      dockerfilePath: "apps/web/Dockerfile",
-    },
-    replicas: { [region]: 1 },
-    cdn,
-    deploy: { ...sleepWhenIdle },
-  });
-  // The web app as a Railway Website (BL-0076): a static release served from
-  // Railway's CDN with no container, replacing `web` once production has run
-  // on it.
+  // The web app, as a Railway Website (BL-0076): a static release served from
+  // Railway's CDN, with no container. It replaced the Caddy `web` service.
   //
   // railway/iac (3.22.0) CANNOT MODEL A WEBSITE. Declaring it as an ordinary
   // service is deliberate and was verified on dev: `plan` is clean and
@@ -168,10 +145,10 @@ export default defineRailway((c) => {
   // Declared in BOTH environments. In production the first apply creates the
   // instance; the kind is per service, so it comes up as a Website. Its
   // variables are unmanaged and set by hand afterwards (docs/railway-deploy.md
-  // step 5b), so that first build runs without them, and nothing serves it
+  // step 5), so that first build runs without them, and nothing serves it
   // until its domain becomes SITE_URL_PROD.
   const webStaticDomain = c.isEnvironment("production")
-    ? "pantry-app.up.railway.app"
+    ? "pantry-app-prod.up.railway.app"
     : "pantry-app-dev.up.railway.app";
   const webStatic = service("web-static", {
     source: github(repo, deployTrigger),
@@ -193,14 +170,14 @@ export default defineRailway((c) => {
     cdn,
     // Named, not generated: Railway's default is <service>-<env>, which says
     // nothing about what it serves. These names are global across Railway
-    // (pantry-web was taken). This is the origin Convex auth checks, so it must
+    // (pantry-web and pantry-app were taken). This is the origin Convex auth checks, so it must
     // equal SITE_URL_PROD / SITE_URL_DEV. A Website with edge caching also
     // won't apply without a public domain.
     //
     // `plan` DOES NOT DIFF THIS for an existing service. It reads the live
     // domains back and reports no change, just as it does for regions. The
     // declaration is used when the instance is created; renaming an existing
-    // one is serviceDomainUpdate (docs/railway-deploy.md step 5b).
+    // one is serviceDomainUpdate (docs/railway-deploy.md step 5).
     networking: { serviceDomains: { [webStaticDomain]: {} } },
   });
   const convexDashboard = service("convex-dashboard", {
@@ -255,7 +232,6 @@ export default defineRailway((c) => {
     environments: ["production", "dev"],
     variables: { managed: false },
     resources: [
-      web,
       webStatic,
       seed,
       recipeService,
