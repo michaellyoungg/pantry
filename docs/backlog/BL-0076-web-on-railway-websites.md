@@ -126,6 +126,19 @@ behaviour we want.
   deleted, its domain renamed, and its variables set. `promote.yml` deploys
   `web-static` instead of `web`. Step 3 finishes with the `SITE_URL_PROD`
   switch and a promotion.
+- **2026-12-12: production cut over (step 3 done).** `SITE_URL_PROD` was set to
+  `https://pantry-app-prod.up.railway.app` and `b7ca073` promoted
+  ([run 48935824869](https://github.com/michaellyoungg/pantry/actions/runs/48935824869)).
+  The topology check passed, Convex was re-provisioned, and `web-static` was
+  deployed at exactly that commit as a static release. Checked: deep links
+  serve the app, the bundle inlines production Convex, bundles are
+  `immutable`, and the logged-out app boots with no console errors. The first
+  production build, queued by the bootstrap apply before the variables were
+  set, failed (`go: not found`, from the root build) and was never served.
+- **Next: step 4.** Once production has run on `web-static` for a while, delete
+  the `web` service (which also retires `web-dev-115d` and
+  `web-production-2d058`), `apps/web/Dockerfile`, `apps/web/Caddyfile` and
+  `scripts/smoke-web-image.sh`. Then mark this item done.
 
 ## Proposal
 
