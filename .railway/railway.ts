@@ -192,6 +192,17 @@ export default defineRailway((c) => {
     // was declared here.
     deploy: { sleepApplication: true },
   });
+  // Rebuild recipe-service and seed only when their image can change. The
+  // image's build context is apps/recipe-service: the Dockerfile copies only
+  // that directory, and every go:embed file lives under it. Patterns are
+  // matched from the REPO ROOT even though rootDirectory is set (Railway's
+  // build-configuration docs), and the no-leading-slash form is proven by
+  // web-static, whose dev deploy was SKIPPED for the docs-only #277.
+  //
+  // This only filters dev's push trigger. Production has no trigger, and
+  // promote.yml deploys a pinned commit regardless. Without it, every merge
+  // (docs included) rebuilt both services and re-ran the seed job on dev.
+  const recipeServiceWatch = ["apps/recipe-service/**"];
   const seed = service("seed", {
     // The import omitted this, so an apply would have nulled seed's source and
     // left it unbuildable. It shares recipe-service's image and overrides the
@@ -204,6 +215,7 @@ export default defineRailway((c) => {
       buildEnvironment: "V3",
       builder: "DOCKERFILE",
       dockerfilePath: "Dockerfile",
+      watchPatterns: recipeServiceWatch,
     },
     start: "/seed",
     replicas: { [region]: 1 },
@@ -218,6 +230,7 @@ export default defineRailway((c) => {
       buildEnvironment: "V3",
       builder: "DOCKERFILE",
       dockerfilePath: "Dockerfile",
+      watchPatterns: recipeServiceWatch,
     },
     replicas: { [region]: 1 },
     deploy: { ...sleepWhenIdle },
