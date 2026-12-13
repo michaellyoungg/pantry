@@ -25,12 +25,12 @@
     "lint:types": "turbo run build && oxlint --type-aware"
   },
   "devDependencies": {
-    "knip": "^6.44.1",
-    "oxfmt": "^0.75.0",
-    "oxlint": "^1.90.0",
-    "oxlint-tsgolint": "^7.0.2005",
-    "railway": "^3.16.0",
-    "turbo": "^2.11.10",
+    "knip": "^6.55.0",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "railway": "^3.21.0",
+    "turbo": "^2.11.14",
     "typescript": "^7.0.2",
     "yaml": "^2.9.1"
   }
